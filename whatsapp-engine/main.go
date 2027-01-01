@@ -13,10 +13,10 @@ import (
 )
 
 type order struct {
-	Do     string `json:"do"` // link, cancel, again, unlink, send, react, history, fetch, read, hangup
+	Do     string `json:"do"` // link, cancel, again, unlink, send, react, edit, delete, history, fetch, read, hangup, find
 	Chat   string `json:"chat"`
-	Text   string `json:"text"`
-	Ref    string `json:"ref"` // the app's own name for this order, given back in the answer
+	Text   string `json:"text"` // find: a phone number, digits only
+	Ref    string `json:"ref"`  // the app's own name for this order, given back in the answer
 	File   *file  `json:"file"`
 	Token  string `json:"token"`
 	Call   string `json:"call"` // hangup
@@ -24,7 +24,7 @@ type order struct {
 	Before *spot  `json:"before"`
 	Reply  *quote `json:"reply"` // send: the message it answers
 	Emoji  string `json:"emoji"` // react: empty takes it back
-	spot          // read: up to here; react: this one
+	spot          // read: up to here; react, edit, delete: this one
 }
 
 // spot is one message in a chat.

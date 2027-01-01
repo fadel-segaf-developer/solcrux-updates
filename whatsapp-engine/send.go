@@ -36,6 +36,8 @@ func (a *account) post() {
 		case o := <-a.outbox:
 			if o.Do == "react" {
 				a.react(o)
+			} else if o.Do == "edit" || o.Do == "delete" {
+				a.alter(o)
 			} else if size, err := a.size(o.File); err == nil && size > inMemory {
 				go a.send(o) // this takes long. What you write in the meantime does not wait for it
 			} else {
@@ -45,7 +47,7 @@ func (a *account) post() {
 			for {
 				select {
 				case o := <-a.outbox:
-					if o.Do != "react" {
+					if o.Do == "send" {
 						a.sent(o, whatsmeow.SendResponse{}, errOffline)
 					}
 				default:
@@ -135,6 +137,39 @@ func (a *account) react(o order) {
 		return
 	}
 	a.e.say(news{"on": "reaction", "id": o.ID, "chat": o.Chat, "who": a.me().String(), "from": a.myName(), "mine": true, "emoji": o.Emoji})
+}
+
+// alter changes the words of a message of mine, or takes it back for everybody. WhatsApp decides how long that works.
+func (a *account) alter(o order) {
+	to, err := types.ParseJID(o.Chat)
+	if err == nil && (o.ID == "" || o.Do == "edit" && strings.TrimSpace(o.Text) == "") {
+		err = errors.New("nothing to change")
+	}
+	if err == nil && !a.cli.IsLoggedIn() {
+		err = errOffline
+	}
+	if err == nil {
+		at := to
+		if to.Server != types.GroupServer {
+			at = a.away(to)[0]
+		}
+		m := a.cli.BuildRevoke(at, types.EmptyJID, o.ID)
+		if o.Do == "edit" {
+			m = a.cli.BuildEdit(at, o.ID, &waE2E.Message{Conversation: new(o.Text)})
+		}
+		_, err = a.cli.SendMessage(a.life, to, m, whatsmeow.SendRequestExtra{Timeout: 30 * time.Second, CheckPermissions: true})
+	}
+	if err != nil {
+		a.e.say(news{"on": "error", "what": o.Do, "chat": o.Chat, "error": plain(err), "detail": err.Error()})
+		return
+	}
+	n := news{"on": "edit", "id": o.ID, "chat": o.Chat, "mine": true}
+	if o.Do == "edit" {
+		n["text"] = o.Text
+	} else {
+		n["deleted"] = true
+	}
+	a.e.say(n)
 }
 
 func (a *account) sent(o order, done whatsmeow.SendResponse, err error) {

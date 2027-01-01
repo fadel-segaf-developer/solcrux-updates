@@ -58,3 +58,29 @@ func TestReplyAndReact(t *testing.T) {
 		t.Errorf("on my own: %v", r)
 	}
 }
+
+func TestEditAndDelete(t *testing.T) {
+	t.Parallel()
+	s, a, _ := linked(t)
+	s.write(s.friend, "q0", &waE2E.Message{Conversation: proto.String("when?")}, nil) // you have talked before, or there would be nothing to change
+	a.next("message")
+	a.obey(order{Do: "edit", Chat: mali, Text: "at eight", spot: spot{ID: "my1", Mine: true}})
+	want(t, a.next("edit"), news{"id": "my1", "chat": mali, "mine": true, "text": "at eight"})
+	m := s.read(s.friend, <-s.got)
+	p := m.GetEditedMessage().GetMessage().GetProtocolMessage()
+	if p == nil {
+		p = m.GetProtocolMessage()
+	}
+	if p.GetType() != waE2E.ProtocolMessage_MESSAGE_EDIT || p.GetKey().GetID() != "my1" || !p.GetKey().GetFromMe() || p.GetEditedMessage().GetConversation() != "at eight" {
+		t.Errorf("edit: %v", m)
+	}
+	a.obey(order{Do: "delete", Chat: mali, spot: spot{ID: "my1", Mine: true}})
+	want(t, a.next("edit"), news{"id": "my1", "chat": mali, "mine": true, "deleted": true})
+	if p = s.read(s.friend, <-s.got).GetProtocolMessage(); p.GetType() != waE2E.ProtocolMessage_REVOKE || p.GetKey().GetID() != "my1" || !p.GetKey().GetFromMe() {
+		t.Errorf("delete: %v", p)
+	}
+	a.obey(order{Do: "edit", Chat: mali, Text: " ", spot: spot{ID: "my1", Mine: true}})
+	if n := a.next("error"); n["what"] != "edit" || len(s.got) != 0 {
+		t.Errorf("empty: %v", n)
+	}
+}

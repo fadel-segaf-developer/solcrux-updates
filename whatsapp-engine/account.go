@@ -43,6 +43,7 @@ type account struct {
 	asked   map[string]chan answer             // by request, for older messages
 	redo    map[string]chan *events.MediaRetry // by message, for files the phone sends up again
 	rings   map[string]*ring                   // who calls me right now, by call
+	rung    map[string]bool                    // calls that are over
 	known   bool                               // the lists of groups and blocked people are here
 }
 
@@ -170,6 +171,16 @@ func (a *account) hear(event any) {
 		a.sayChat(v.JID, news{"muted": v.Action.GetMuted()})
 	case *events.Archive:
 		a.sayChat(v.JID, news{"hidden": v.Action.GetArchived()})
+	case *events.MarkChatAsRead: // the other way your phone tells that you read a chat
+		if v.Action.GetRead() {
+			at := v.Timestamp.UnixMilli()
+			if last := v.Action.GetMessageRange().GetLastMessageTimestamp(); last > 0 {
+				at = last * 1000
+			}
+			chat := a.home(v.JID, types.EmptyJID)
+			a.haveRead(chat, at)
+			a.e.say(news{"on": "read", "chat": chat.String(), "time": at})
+		}
 	case *events.Picture:
 		a.newPic(v)
 
@@ -189,6 +200,9 @@ func (a *account) hear(event any) {
 	case *events.Receipt: // you read it on another device, or somebody got or read what you wrote
 		if far := v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed; !v.IsFromMe && (far || v.Type == types.ReceiptTypeDelivered) {
 			chat, who := a.home(v.Chat, types.EmptyJID), a.home(v.Sender.ToNonAD(), v.SenderAlt.ToNonAD())
+			if !v.IsGroup && chat.Server == types.HiddenUserServer {
+				chat = who // we did not know the number behind it yet
+			}
 			for _, id := range v.MessageIDs {
 				a.e.say(news{"on": "receipt", "chat": chat.String(), "id": id, "read": far, "who": who.String(), "time": v.Timestamp.UnixMilli()})
 			}

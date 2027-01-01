@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -95,6 +96,24 @@ func (a *account) sayPeople() {
 		list = append(list, news{"who": jid.String(), "chat": jid.String(), "name": a.name(jid, ""), "pic": a.pic(jid), "blocked": blocked})
 	}
 	a.sayList("people", list)
+}
+
+// find asks WhatsApp whether somebody has this phone number there. One question for one press of yours, never a list.
+func (a *account) find(o order) {
+	ctx, cancel := context.WithTimeout(a.life, 20*time.Second)
+	defer cancel()
+	list, err := a.cli.IsOnWhatsApp(ctx, []string{"+" + o.Text}) // the plus belongs to it
+	if err == nil && (len(list) == 0 || !list[0].IsIn) {
+		err = whatsmeow.ErrRecipientNotOnWhatsApp
+	}
+	if err != nil {
+		a.e.say(news{"on": "found", "ref": o.Ref, "error": plain(err)})
+		return
+	}
+	jid := a.home(list[0].JID, list[0].PhoneNumber)
+	who := news{"who": jid.String(), "chat": jid.String(), "name": a.name(jid, ""), "pic": a.pic(jid)}
+	a.sayList("people", []news{who})
+	a.e.say(news{"on": "found", "ref": o.Ref, "chat": jid.String()})
 }
 
 // saySettings lists every chat that was ever muted or archived.

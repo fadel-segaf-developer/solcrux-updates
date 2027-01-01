@@ -28,6 +28,7 @@ func (a *account) rang(c *types.BasicCallMeta, n news, video bool) {
 		a.rings = map[string]*ring{}
 	}
 	_, old := a.rings[c.CallID]
+	old = old || a.rung[c.CallID] // WhatsApp may tell it once more after you picked up on your phone
 	if !old {
 		r.timer = time.AfterFunc(ringFor, func() { a.ringOver(c.CallID, "no answer") })
 		a.rings[c.CallID] = r
@@ -43,6 +44,10 @@ func (a *account) ringOver(id, why string) {
 	a.mu.Lock()
 	r := a.rings[id]
 	delete(a.rings, id)
+	if a.rung == nil || len(a.rung) > 500 {
+		a.rung = map[string]bool{}
+	}
+	a.rung[id] = true
 	a.mu.Unlock()
 	if r != nil {
 		r.timer.Stop()

@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -248,9 +249,46 @@ func TestPeople(t *testing.T) {
 		return n["on"] == "people" && len(n["list"].([]news)) == 1 && n["list"].([]news)[0]["pic"] == "p:"+mali+"#88"
 	})
 
+	// somebody by phone number
+	a.obey(order{Do: "find", Ref: "n", Text: s.friend.pn.User})
+	want(t, a.until("the answer", func(n news) bool { return n["on"] == "found" }), news{"ref": "n", "chat": mali, "error": nil})
+	a.obey(order{Do: "find", Ref: "n", Text: "66999999999"})
+	want(t, a.until("nobody there", func(n news) bool { return n["on"] == "found" }), news{"error": "This person is not on WhatsApp.", "chat": nil})
+
 	// a call
 	s.now().send(wa.Node{Tag: "call", Attrs: wa.Attrs{"from": s.friend.lid, "id": "x2", "t": "1700000000", "platform": "android", "version": "2"}, Content: []wa.Node{{Tag: "offer", Attrs: wa.Attrs{"call-creator": s.friend.lid, "call-id": "CALL1", "caller_pn": s.friend.pn}, Content: []wa.Node{{Tag: "video"}}}}})
 	want(t, a.next("message", "state"), news{"id": "CALL1", "kind": "Video call", "chat": mali, "mine": false})
+
+	// picked up on the phone; what WhatsApp repeats after that does not ring again
+	ring := func(call, tag string) {
+		s.now().send(wa.Node{Tag: "call", Attrs: wa.Attrs{"from": s.friend.lid, "id": "x" + tag + call, "t": strconv.FormatInt(time.Now().Unix(), 10), "platform": "android", "version": "2"}, Content: []wa.Node{{Tag: tag, Attrs: wa.Attrs{"call-creator": s.friend.lid, "call-id": call, "caller_pn": s.friend.pn}}}})
+	}
+	calls := func(call, state string) func(news) bool {
+		return func(n news) bool { return n["on"] == "call" && n["call"] == call && n["state"] == state }
+	}
+	ring("CALL2", "offer")
+	a.until("it rings", calls("CALL2", "in"))
+	ring("CALL2", "accept")
+	want(t, a.until("picked up on the phone", calls("CALL2", "over")), news{"why": "elsewhere"})
+	ring("CALL2", "offer_notice")
+	ring("CALL3", "offer")
+	if n := a.until("the next call", func(n news) bool { return n["on"] == "call" && n["state"] == "in" }); n["call"] != "CALL3" {
+		t.Errorf("an old call rings again: %v", n)
+	}
+
+	// a friend got it, a friend read it: both under the number, as the chat is called here
+	for _, kind := range []string{"", "read"} {
+		at := wa.Attrs{"from": s.friend.lid, "id": "mine9", "t": "1700000000"}
+		if kind != "" {
+			at["type"] = kind
+		}
+		s.now().send(wa.Node{Tag: "receipt", Attrs: at})
+		want(t, a.until("receipt", func(n news) bool { return n["on"] == "receipt" }), news{"chat": mali, "id": "mine9", "who": mali, "read": kind == "read"})
+	}
+
+	// read on the phone, told the other way
+	acc.hear(&events.MarkChatAsRead{JID: s.friend.lid, Timestamp: time.UnixMilli(1700000009000), Action: &waSyncAction.MarkChatAsReadAction{Read: proto.Bool(true), MessageRange: &waSyncAction.SyncActionMessageRange{LastMessageTimestamp: proto.Int64(1700000005)}}})
+	want(t, a.until("read", func(n news) bool { return n["on"] == "read" }), news{"chat": mali, "time": int64(1700000005000)})
 
 	// a phone that hands over nothing: loading ends by itself
 	a.until("the end of loading", func(n news) bool { return n["on"] == "loading" && n["part"] == 1 })

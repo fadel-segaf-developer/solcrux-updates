@@ -134,6 +134,12 @@ func (e *engine) obey(o order) {
 			return
 		}
 		a.outbox <- o // in line with the messages, so nothing overtakes
+	case "edit", "delete":
+		if a == nil {
+			e.say(news{"on": "error", "what": o.Do, "chat": o.Chat, "error": plain(errOffline)})
+			return
+		}
+		a.outbox <- o
 	case "history":
 		if a == nil {
 			e.say(news{"on": "history", "ref": o.Ref, "chat": o.Chat, "error": plain(errOffline)})
@@ -146,6 +152,12 @@ func (e *engine) obey(o order) {
 			return
 		}
 		go a.fetch(o)
+	case "find":
+		if a == nil {
+			e.say(news{"on": "found", "ref": o.Ref, "error": plain(errOffline)})
+			return
+		}
+		go a.find(o)
 	case "read":
 		if a != nil {
 			go a.markRead(o)

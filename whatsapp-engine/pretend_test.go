@@ -375,9 +375,21 @@ func (s *server) hear(l *line, n *wa.Node) {
 		case n.Attrs["xmlns"] == "usync":
 			var all []wa.Node
 			list := kid.GetChildByTag("list")
+			number := len(kid.GetChildByTag("query", "contact").Attrs) > 0 // is somebody with this number here?
 			for _, u := range list.GetChildren() {
-				j := u.Attrs["jid"].(types.JID)
-				if s.person(j) != nil {
+				j, _ := u.Attrs["jid"].(types.JID)
+				if b, is := u.GetChildByTag("contact").Content.([]byte); is {
+					number, _, _ := strings.Cut(string(b), "@")
+					j = types.NewJID(strings.TrimPrefix(number, "+"), types.DefaultUserServer)
+					if number == j.User {
+						j.User = "" // the real one wants the plus
+					}
+				}
+				if p := s.person(j); number && p != nil {
+					all = append(all, wa.Node{Tag: "user", Attrs: wa.Attrs{"jid": p.lid, "pn_jid": p.pn}, Content: []wa.Node{{Tag: "contact", Attrs: wa.Attrs{"type": "in"}}}})
+				} else if number {
+					all = append(all, wa.Node{Tag: "user", Attrs: wa.Attrs{"jid": j}, Content: []wa.Node{{Tag: "contact", Attrs: wa.Attrs{"type": "out"}}}})
+				} else if p != nil {
 					all = append(all, wa.Node{Tag: "user", Attrs: wa.Attrs{"jid": j}, Content: []wa.Node{{Tag: "devices", Content: []wa.Node{{Tag: "device-list", Content: []wa.Node{{Tag: "device", Attrs: wa.Attrs{"id": "0"}}}}}}}})
 				}
 			}
