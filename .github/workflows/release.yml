@@ -1,0 +1,29 @@
+# tools/release.mjs of SOLCRUX copies this file here. It turns an uploaded installer into a release.
+name: release
+on:
+  push:
+    branches: ['upload/**']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the installer together, check it, release it
+        working-directory: upload
+        run: |
+          set -euo pipefail
+          v="${BRANCH#upload/}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          exe="SOLCRUX-Setup-$v.exe"
+          cat $(ls "$exe".part* | sort -V) > "$exe"
+          grep -qx "version: $v" latest.yml
+          grep -qF "$(openssl dgst -sha512 -binary "$exe" | base64 -w0)" latest.yml
+          (cd .. && zip -qr "upload/whatsapp-engine-source-$v.zip" whatsapp-engine)
+          gh release create "v$v" "$exe" "$exe.blockmap" latest.yml "whatsapp-engine-source-$v.zip" --target main --title "SOLCRUX $v" --notes-file notes.md
+          gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH"
