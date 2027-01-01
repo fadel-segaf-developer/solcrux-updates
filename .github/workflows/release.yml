@@ -24,6 +24,6 @@ jobs:
           cat $(ls "$exe".part* | sort -V) > "$exe"
           grep -qx "version: $v" latest.yml
           grep -qF "$(openssl dgst -sha512 -binary "$exe" | base64 -w0)" latest.yml
-          (cd .. && zip -qr "upload/whatsapp-engine-source-$v.zip" whatsapp-engine)
-          gh release create "v$v" "$exe" "$exe.blockmap" latest.yml "whatsapp-engine-source-$v.zip" --target main --title "SOLCRUX $v" --notes-file notes.md
+          for e in whatsapp-engine meta-engine; do (cd .. && zip -qr "upload/$e-source-$v.zip" "$e"); done
+          gh release create "v$v" "$exe" "$exe.blockmap" latest.yml "whatsapp-engine-source-$v.zip" "meta-engine-source-$v.zip" --target main --title "SOLCRUX $v" --notes-file notes.md
           gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH"
