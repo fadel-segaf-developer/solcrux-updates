@@ -18,13 +18,14 @@ import (
 )
 
 type order struct {
-	Do     string            `json:"do"`    // login, cancel, again, unlink, send, edit, delete, react, read, history, fetch
+	Do     string            `json:"do"`    // login, cancel, again, unlink, send, edit, delete, react, read, check, history, fetch
 	Login  map[string]string `json:"login"` // login: what the login page left in its own window. Never in news, never in a log
 	Chat   string            `json:"chat"`
 	Text   string            `json:"text"`
 	Emoji  string            `json:"emoji"` // react: empty takes it back
 	Was    string            `json:"was"`   // react: the one from before
 	Token  string            `json:"token"` // fetch
+	Wake   bool              `json:"wake"`  // check: the PC slept, so the line may be dead
 	Ref    string            `json:"ref"`   // the app's own name for this order, given back in the answer
 	Before *spot             `json:"before"`
 	Reply  *spot             `json:"reply"` // send: the message it answers

@@ -53,10 +53,11 @@ type engine struct {
 	done   chan struct{}
 	live   line
 	outbox chan order
+	wake   chan struct{}
 }
 
 func newEngine(net string, s safe, say func(news)) *engine {
-	e := &engine{network: nets[net], say: say, safe: s, outbox: make(chan order, 100)}
+	e := &engine{network: nets[net], say: say, safe: s, outbox: make(chan order, 100), wake: make(chan struct{}, 1)}
 	e.wait = func(try int) time.Duration { return min(5*time.Second<<min(try, 6), 5*time.Minute) }
 	go e.post()
 	return e
@@ -161,6 +162,13 @@ func (e *engine) obey(o order) {
 		go e.fetch(o)
 	case "read":
 		go e.read(o)
+	case "check": // their line tells everything by itself. Only after sleep it may be dead and not know it
+		if o.Wake && e.running() {
+			select {
+			case e.wake <- struct{}{}:
+			default:
+			}
+		}
 	case "unlink":
 		e.unlink()
 	}
@@ -293,10 +301,26 @@ func (e *engine) visit(ctx context.Context, login map[string]string) (last news)
 	for try := 0; ; try++ {
 		l, began := e.network.line(e, b), time.Now()
 		e.setLine(l)
-		err = l.stay(ctx)
+		turn, stop := context.WithCancel(ctx)
+		woke := make(chan bool, 1)
+		go func() {
+			select {
+			case <-e.wake:
+				woke <- true
+				stop()
+			case <-turn.Done():
+				woke <- false
+			}
+		}()
+		err = l.stay(turn)
+		stop()
 		e.setLine(nil)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if <-woke {
+			try = -1
+			continue
 		}
 		if n := e.verdict(err, b.keep(), try); n != nil {
 			return n
@@ -308,6 +332,7 @@ func (e *engine) visit(ctx context.Context, login map[string]string) (last news)
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-e.wake:
 		case <-time.After(e.wait(try)):
 		}
 	}

@@ -13,13 +13,14 @@ import (
 )
 
 type order struct {
-	Do     string `json:"do"` // link, cancel, again, unlink, send, react, edit, delete, history, fetch, read, hangup, find
+	Do     string `json:"do"` // link, cancel, again, unlink, send, react, edit, delete, history, fetch, read, check, hangup, find
 	Chat   string `json:"chat"`
 	Text   string `json:"text"` // find: a phone number, digits only
 	Ref    string `json:"ref"`  // the app's own name for this order, given back in the answer
 	File   *file  `json:"file"`
 	Token  string `json:"token"`
 	Call   string `json:"call"` // hangup
+	Wake   bool   `json:"wake"` // check: the PC slept, so the line may be dead
 	Count  int    `json:"count"`
 	Before *spot  `json:"before"`
 	Reply  *quote `json:"reply"` // send: the message it answers

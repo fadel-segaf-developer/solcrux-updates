@@ -140,6 +140,10 @@ func (e *engine) obey(o order) {
 			return
 		}
 		a.outbox <- o
+	case "check":
+		if a != nil {
+			go a.check(o.Wake)
+		}
 	case "history":
 		if a == nil {
 			e.say(news{"on": "history", "ref": o.Ref, "chat": o.Chat, "error": plain(errOffline)})

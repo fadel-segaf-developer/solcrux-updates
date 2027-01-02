@@ -12,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
@@ -95,6 +96,23 @@ func (a *account) hangUp() {
 	defer time.AfterFunc(3*time.Second, a.finish).Stop() // do not wait long for a line that hangs
 	a.cli.Disconnect()
 	a.finish()
+}
+
+// check asks for what you read, muted or archived on your phone, in case the note about it got lost.
+// After sleep the old line looks fine and says nothing, so then there is a new one. WhatsApp hands over everything that waited.
+func (a *account) check(wake bool) {
+	if !a.cli.IsLoggedIn() {
+		return
+	}
+	if wake {
+		a.cli.ResetConnection()
+		return
+	}
+	ctx, cancel := context.WithTimeout(a.life, time.Minute)
+	defer cancel()
+	if a.cli.FetchAppState(ctx, appstate.WAPatchRegularLow, false, false) == nil {
+		a.e.say(news{"on": "checked"})
+	}
 }
 
 func (a *account) over(last news) {
