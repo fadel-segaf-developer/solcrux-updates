@@ -181,6 +181,9 @@ func (m *messenger) table(t *table.LSTable, first bool) {
 		people = append(people, one)
 	}
 	for _, c := range t.LSDeleteThenInsertContact {
+		if c.PageType != 0 {
+			people = append(people, news{"who": num(c.Id), "firm": true}) // the page of a shop or a club
+		}
 		person(c)
 	}
 	for _, c := range t.LSVerifyContactRowExists {
@@ -334,7 +337,7 @@ func (m *messenger) message(w *table.WrappedMessage, old bool) {
 	if r == nil || w.IsUnsent {
 		return
 	}
-	text, kind := strings.TrimSpace(w.Text), ""
+	text, kind, all := strings.TrimSpace(w.Text), "", files(w)
 	for _, a := range w.BlobAttachments {
 		kind = cmp.Or(map[table.AttachmentType]string{
 			table.AttachmentTypeImage: "Photo", table.AttachmentTypeEphemeralImage: "Photo", table.AttachmentTypeAnimatedImage: "GIF",
@@ -345,9 +348,15 @@ func (m *messenger) message(w *table.WrappedMessage, old bool) {
 		kind = "Sticker"
 	}
 	for _, x := range w.XMAAttachments {
-		if kind = "Shared"; x.TitleText != "" {
-			kind += ": " + x.TitleText
+		if x.CTA != nil && (strings.HasPrefix(x.CTA.Type_, "xma_rtc_") || strings.HasPrefix(x.CTA.Type_, "xma_poll_")) { // a call, a vote
+			kind = cmp.Or(x.TitleText, x.ListItemsDescriptionText, "Shared")
+			continue
 		}
+		words, more := sharedThing(x, text)
+		if all = append(all, more...); words == "" && kind == "" {
+			kind = "Shared"
+		}
+		text = words
 	}
 	if w.IsAdminMessage {
 		kind, text = cmp.Or(text, "Something changed in this chat"), ""
@@ -355,7 +364,7 @@ func (m *messenger) message(w *table.WrappedMessage, old bool) {
 		kind = "Something SOLCRUX cannot show yet"
 	}
 	n := news{"on": "message", "id": w.MessageId, "chat": chat, "chatName": m.title(r), "group": r.Group, "mine": w.SenderId == m.me, "who": who, "from": m.b.name(who), "time": w.TimestampMs, "text": text, "old": old}
-	if all := files(w); len(all) > 0 {
+	if len(all) > 0 {
 		n["media"] = all
 	} else if kind != "" {
 		n["kind"] = kind

@@ -93,7 +93,12 @@ func (a *account) sayPeople() {
 	delete(who, a.me())
 	var list []news
 	for jid, blocked := range who {
-		list = append(list, news{"who": jid.String(), "chat": jid.String(), "name": a.name(jid, ""), "pic": a.pic(jid), "blocked": blocked})
+		list = append(list, news{"who": jid.String(), "chat": jid.String(), "name": a.name(jid, ""), "pic": a.pic(jid), "blocked": blocked, "firm": a.firm(jid, false)})
+	}
+	for jid, c := range all { // businesses that wrote to you
+		if home := a.home(jid, types.EmptyJID); shown(jid) && c.BusinessName != "" && a.firm(home, false) {
+			list = append(list, news{"who": home.String(), "firm": true})
+		}
 	}
 	a.sayList("people", list)
 }

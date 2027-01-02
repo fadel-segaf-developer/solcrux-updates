@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
+	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
@@ -196,5 +197,59 @@ func TestInstagramPicture(t *testing.T) {
 	want(t, p, "type", "video")
 	if p["preview"] == nil {
 		t.Error("no still picture")
+	}
+}
+
+func TestInstagramShared(t *testing.T) {
+	g := newInstagram(newEngine("instagram", "", (&ear{}).say), testBook(t)).(*instagram)
+	g.thread(&slidetypes.ThreadInfo{ID: "t1", ThreadID: "340", Users: []*slidetypes.User{{InteropMessagingUserFBID: 7, FullName: "Anna Ant", ID: "70"}}})
+	still := &slidetypes.XMAPreviewImage{URL: pic, Width: 360, Height: 640}
+	say := func(c *slidetypes.MessageContentXMA) map[string]any {
+		hears := &ear{}
+		g.e.say = hears.say
+		_ = g.hear(t.Context(), &slidetypes.Delta{ThreadIGID: "t1", Data: &slidetypes.NewMessageEvent{Message: &slidetypes.Message{ID: "mid.x", SenderFBID: 7, Content: slidetypes.MessageContentWrapper{Content: c}}}})
+		return hears.list("message")[0]
+	}
+	n := say(&slidetypes.MessageContentXMA{XMATextBody: "look at this", XMA: &slidetypes.XMAContent{HeaderTitleText: "iconic_viral", TargetID: "3214", TargetURL: "https://www.instagram.com/reel/DAbCdEfGhIj/?igsh=abc", PreviewImage: still}})
+	want(t, n, "text", "look at this\nReel from iconic_viral\nhttps://www.instagram.com/reel/DAbCdEfGhIj/", "kind", nil)
+	p := media(t, n)
+	want(t, p, "type", "video")
+	if back, err := readTicket(p["token"].(string)); err != nil || back.Post != "3214" || back.Code != "DAbCdEfGhIj" || p["preview"] == nil {
+		t.Error(back, err, p)
+	}
+	n = say(&slidetypes.MessageContentXMA{XMA: &slidetypes.XMAContent{TargetURL: "https://www.instagram.com/reel/BA/"}})
+	if back, _ := readTicket(media(t, n)["token"].(string)); back.Post != "64" {
+		t.Error("the number of the post", back)
+	}
+	n = say(&slidetypes.MessageContentXMA{XMA: &slidetypes.XMAContent{HeaderTitleText: "anna", TargetURL: "https://www.instagram.com/p/DAbCdEfGhIj/", XMAPreviewImage: still}})
+	want(t, n, "text", "Post from anna\nhttps://www.instagram.com/p/DAbCdEfGhIj/")
+	want(t, media(t, n), "type", "photo")
+	n = say(&slidetypes.MessageContentXMA{XMATextBody: "https://example.com/a", XMA: &slidetypes.XMAContent{TitleText: "A page", TargetURL: "https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fa&e=1"}})
+	want(t, n, "text", "https://example.com/a\nA page", "media", nil)
+	want(t, say(&slidetypes.MessageContentXMA{XMA: &slidetypes.XMAContent{TargetURL: "javascript:alert(1)"}}), "kind", "Shared", "text", "")
+}
+
+func TestFilm(t *testing.T) {
+	small, big, bad := responses.VideoVersions{URL: "https://scontent.cdninstagram.com/s.mp4", Width: 2, Height: 2}, responses.VideoVersions{URL: "https://scontent.cdninstagram.com/b.mp4", Width: 9, Height: 9}, responses.VideoVersions{URL: "https://evil.example/b.mp4", Width: 9, Height: 9}
+	for address, all := range map[string]*responses.FetchMediaResponse{
+		big.URL:   {Items: []*responses.Items{{VideoVersions: []responses.VideoVersions{small, big}}}},
+		small.URL: {Items: []*responses.Items{{CarouselMedia: []*responses.Items{{}, {VideoVersions: []responses.VideoVersions{small}}}}}},
+		"":        {Items: []*responses.Items{{VideoVersions: []responses.VideoVersions{bad}}, nil}},
+	} {
+		if got := film(all); got != address {
+			t.Error(got, "is not", address)
+		}
+	}
+}
+
+func TestMessengerShared(t *testing.T) {
+	x := &table.WrappedXMA{LSInsertXmaAttachment: &table.LSInsertXmaAttachment{TitleText: "A cat", PreviewUrl: pic, PlayableUrl: "https://video.xx.fbcdn.net/c.mp4", PreviewWidth: 300, PreviewHeight: 200}, CTA: &table.LSInsertAttachmentCta{ActionUrl: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.facebook.com%2Freel%2F55&h=x"}}
+	text, all := sharedThing(x, "haha")
+	if text != "haha\nA cat\nhttps://www.facebook.com/reel/55" || len(all) != 1 || all[0]["type"] != "video" || all[0]["preview"] == nil {
+		t.Error(text, all)
+	}
+	x.PlayableUrl = ""
+	if _, all = sharedThing(x, ""); len(all) != 1 || all[0]["type"] != "photo" {
+		t.Error(all)
 	}
 }

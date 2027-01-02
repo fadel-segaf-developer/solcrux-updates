@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +22,9 @@ import (
 	"go.mau.fi/whatsmeow/proto/waMediaTransport"
 	"google.golang.org/protobuf/proto"
 
+	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
+	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 )
@@ -35,6 +39,8 @@ type ticket struct {
 	Key  []byte `json:"k,omitempty"` // encrypted: where it is and how to open it
 	Type string `json:"t,omitempty"`
 	Mime string `json:"m,omitempty"`
+	Post string `json:"p,omitempty"` // a post on Instagram: its film is looked up when you press play
+	Code string `json:"c,omitempty"`
 }
 
 func (t ticket) String() string {
@@ -146,7 +152,136 @@ func (m *messenger) load(ctx context.Context, t ticket, folder string) (string, 
 }
 
 func (g *instagram) load(ctx context.Context, t ticket, folder string) (string, string, error) {
+	if t.Post != "" {
+		all, err := g.cli.FetchMedia(ctx, t.Post, t.Code)
+		if errors.Is(err, instameow.ErrMediaNotFound) {
+			return "", "", errGone
+		} else if err != nil {
+			return "", "", err
+		}
+		t = ticket{URL: film(all), Mime: "video/mp4"}
+	}
 	return load(ctx, t, nil, folder)
+}
+
+// film is the best video of a post. With several pictures and videos in it: the first video.
+func film(all *responses.FetchMediaResponse) string {
+	if all == nil {
+		return ""
+	}
+	for _, post := range all.Items {
+		if post == nil {
+			continue
+		}
+		for _, item := range append([]*responses.Items{post}, post.CarouselMedia...) {
+			if item == nil {
+				continue
+			}
+			if best, _, _, _ := responses.BestURL(item.VideoVersions, responses.ImageVersions2{}); good(best) {
+				return best
+			}
+		}
+	}
+	return ""
+}
+
+var posts = regexp.MustCompile(`^/(?:[^/]+/)?(reels?|tv|p)/([A-Za-z0-9_-]+)`)
+
+// open is the address something shared leads to, without Meta's detour and without what it counts with.
+func open(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	if to := u.Query().Get("u"); to != "" && (u.Path == "/l.php" || strings.HasPrefix(u.Hostname(), "l.")) {
+		if u, err = url.Parse(to); err != nil {
+			return ""
+		}
+	}
+	if u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	if strings.HasSuffix("."+u.Hostname(), ".instagram.com") {
+		u.RawQuery, u.Fragment = "", ""
+	}
+	return u.String()
+}
+
+// postNumber: the short name in the address of a post is its number, written with 64 letters.
+func postNumber(code string) string {
+	n := new(big.Int)
+	for _, c := range code[:min(len(code), 11)] { // what follows is the key of a private post
+		n.Add(n.Lsh(n, 6), big.NewInt(int64(strings.IndexRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", c))))
+	}
+	return n.String()
+}
+
+// tell puts what was shared in words: what you wrote with it, what it is, and where it is.
+func tell(words, what, where string) string {
+	var lines []string
+	for _, line := range []string{words, what, where} {
+		if line = strings.TrimSpace(line); line != "" && !strings.Contains(words, line) || line != "" && len(lines) == 0 {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// sharedPost is a reel, a post, a story or a link that somebody sent you on Instagram.
+func sharedPost(x *slidetypes.XMAContent, words string) (string, []news) {
+	where, title := open(x.TargetURL), cmp.Or(x.HeaderTitleText, x.TitleText, x.XMATitle)
+	u, _ := url.Parse(where)
+	still, more, reel := "", news{}, false
+	for _, p := range []*slidetypes.XMAPreviewImage{x.PreviewImage, x.XMAPreviewImage} {
+		if p != nil && still == "" {
+			still = firstGood(p.URL, p.FallbackURL)
+			more["w"], more["h"], reel = p.Width, p.Height, p.PreviewImageDecorationType == "REEL"
+		}
+	}
+	ours := u != nil && strings.HasSuffix("."+u.Hostname(), ".instagram.com")
+	what, id, code := title, x.TargetID, ""
+	if at := []string(nil); ours {
+		if at = posts.FindStringSubmatch(u.Path); at != nil {
+			code, reel = at[2], reel || at[1] != "p"
+			if n, err := strconv.ParseInt(id, 10, 64); err != nil || n <= 0 {
+				id = postNumber(code)
+			}
+		}
+		kind := map[bool]string{true: "Reel", false: "Post"}[reel]
+		if strings.HasPrefix(u.Path, "/stories/") {
+			kind, reel = "Story", false
+		} else if at == nil {
+			kind = ""
+		}
+		if kind != "" && title != "" {
+			what = kind + " from " + title
+		} else if kind != "" {
+			what = kind
+		}
+	}
+	text := tell(words, what, where)
+	if reel && code != "" {
+		more["type"], more["mime"], more["token"] = "video", "video/mp4", ticket{Post: id, Code: code, Mime: "video/mp4"}.String()
+		if still != "" {
+			more["preview"] = ticket{URL: still}.String()
+		}
+		return text, []news{more}
+	}
+	return text, one("photo", still, "", "image/jpeg", more)
+}
+
+// sharedThing is the same on Messenger.
+func sharedThing(x *table.WrappedXMA, words string) (string, []news) {
+	where := x.ActionUrl
+	if x.CTA != nil {
+		where = cmp.Or(x.CTA.ActionUrl, where)
+	}
+	still, more := firstGood(x.PreviewUrl, x.PreviewUrlFallback, x.ImageUrl, x.ImageUrlFallback), news{"w": x.PreviewWidth, "h": x.PreviewHeight}
+	text := tell(words, cmp.Or(x.TitleText, x.HeaderTitle), open(where))
+	if file := firstGood(x.PlayableUrl, x.PlayableUrlFallback); file != "" {
+		return text, one("video", file, still, cmp.Or(x.PlayableUrlMimeType, "video/mp4"), more)
+	}
+	return text, one("photo", still, "", cmp.Or(x.PreviewUrlMimeType, "image/jpeg"), more)
 }
 
 // one is a file for the app, or nothing if we cannot get it.

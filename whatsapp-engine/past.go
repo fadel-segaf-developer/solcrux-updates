@@ -182,6 +182,7 @@ func (a *account) tellPast(h *waHistorySync.HistorySync, note *waE2E.HistorySync
 		if t.chat.Server == types.GroupServer {
 			n["group"], n["name"] = true, first(c.GetName(), c.GetDisplayName(), a.chatName(t.chat))
 		} else {
+			n["firm"] = a.firm(t.chat, false)
 			n["who"], n["name"] = t.chat.String(), a.name(t.chat, first(c.GetName(), c.GetDisplayName()))
 			if t.chat == a.me() {
 				n["name"] = "You"

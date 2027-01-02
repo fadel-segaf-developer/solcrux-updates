@@ -141,7 +141,7 @@ func (g *instagram) person(u *slidetypes.User) string {
 	if cards := g.b.call(who, cmp.Or(u.FullName, u.Username)); len(cards) > 0 {
 		g.e.say(news{"on": "chats", "list": cards})
 	}
-	n := news{"who": who, "name": cmp.Or(u.FullName, u.Username)}
+	n := news{"who": who, "name": cmp.Or(u.FullName, u.Username), "firm": u.IsVerified || u.AIAgentType != ""}
 	if pic := g.b.face(who, u.ProfilePicURL); pic != "" {
 		n["pic"] = pic
 	}
@@ -230,7 +230,7 @@ func (g *instagram) message(ctx context.Context, chat string, w *slidetypes.Mess
 	if w.Sender != nil {
 		g.person(&w.Sender.UserDict)
 	}
-	who, text, kind := num(w.SenderFBID), w.TextBody, ""
+	who, text, kind, all := num(w.SenderFBID), w.TextBody, "", views(w.Content.Content)
 	switch c := w.Content.Content.(type) {
 	case *slidetypes.MessageContentText:
 		text = cmp.Or(c.TextBody, text)
@@ -253,8 +253,8 @@ func (g *instagram) message(ctx context.Context, chat string, w *slidetypes.Mess
 	case *slidetypes.MessageContentXMA:
 		kind, text = "Shared", cmp.Or(c.XMATextBody, text)
 		if c.XMA != nil {
-			if title := cmp.Or(c.XMA.HeaderTitleText, c.XMA.TitleText, c.XMA.XMATitle); title != "" {
-				kind += ": " + title
+			if text, all = sharedPost(c.XMA, text); text != "" {
+				kind = ""
 			}
 		}
 	}
@@ -263,7 +263,7 @@ func (g *instagram) message(ctx context.Context, chat string, w *slidetypes.Mess
 	}
 	time := w.TimestampMS.UnixMilli()
 	n := news{"on": "message", "id": w.ID, "chat": chat, "chatName": g.title(r), "group": r.Group, "mine": who == g.me(), "who": who, "from": g.b.name(who), "time": time, "text": text, "old": old}
-	if all := views(w.Content.Content); len(all) > 0 {
+	if len(all) > 0 {
 		n["media"] = all
 	} else if kind != "" {
 		n["kind"] = kind

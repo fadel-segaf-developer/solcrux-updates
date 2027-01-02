@@ -288,6 +288,7 @@ func (a *account) envelope(info *types.MessageInfo) (news, types.JID) {
 		n["who"], n["from"] = a.me().String(), a.myName()
 	} else if chat == from {
 		n["chatName"] = n["from"]
+		n["firm"] = a.firm(chat, info.VerifiedName != nil)
 	}
 	return n, chat
 }
@@ -477,6 +478,18 @@ func (a *account) name(jid types.JID, push string) string {
 		}
 	}
 	return "Someone"
+}
+
+// firm: a business, unless you have them in your address book. Then it is somebody you know.
+func (a *account) firm(jid types.JID, verified bool) bool {
+	known, _ := a.cli.Store.Contacts.GetContact(a.life, jid)
+	var hidden types.ContactInfo
+	if jid.Server == types.DefaultUserServer {
+		if lid, err := a.cli.Store.LIDs.GetLIDForPN(a.life, jid); err == nil && !lid.IsEmpty() {
+			hidden, _ = a.cli.Store.Contacts.GetContact(a.life, lid)
+		}
+	}
+	return known.FullName+hidden.FullName+known.FirstName+hidden.FirstName == "" && (verified || known.BusinessName+hidden.BusinessName != "")
 }
 
 func (a *account) myName() string {
